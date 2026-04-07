@@ -1,0 +1,290 @@
+--!strict
+--[[
+	Toast Component
+	Notification toasts with polished slide-in animations
+]]
+
+local Vide = require(script.Parent.Parent.Packages.Vide)
+local Theme = require(script.Parent.Parent.Theme)
+local Types = require(script.Parent.Parent.Types)
+
+local create = Vide.create
+local source = Vide.source
+local derive = Vide.derive
+local indexes = Vide.indexes
+local spring = Vide.spring
+local effect = Vide.effect
+
+type Toast = Types.Toast
+type ToastType = Types.ToastType
+
+export type ToastContainerProps = {
+	toasts: () -> { Toast },
+	onDismiss: (id: string) -> (),
+}
+
+local function ToastItem(toast: Toast, onDismiss: (id: string) -> (), index: number): Frame
+	local theme = Theme.get()
+	local isHovered = source(false)
+	local isVisible = source(false)
+	local progress = source(1)
+	local hovered = false
+
+	-- Stagger the entry animation based on index
+	effect(function()
+		task.delay(index * 0.05, function()
+			isVisible(true)
+		end)
+	end)
+
+	-- Auto-dismiss with hover-pause
+	if toast.duration and toast.duration > 0 then
+		local dismissed = false
+		task.spawn(function()
+			local elapsed = 0
+			local duration = toast.duration
+			local TICK = 1 / 30
+
+			while elapsed < duration and not dismissed do
+				task.wait(TICK)
+				if not hovered then
+					elapsed += TICK
+					progress(math.max(0, 1 - elapsed / duration))
+				end
+			end
+
+			if not dismissed then
+				dismissed = true
+				progress(0)
+				isVisible(false)
+				task.delay(0.3, function()
+					onDismiss(toast.id)
+				end)
+			end
+		end)
+	end
+
+	local colors = derive(function()
+		local c = theme.colors()
+		local toastType = toast.type
+
+		if toastType == "success" then
+			return { bg = c.success }
+		elseif toastType == "error" then
+			return { bg = c.error }
+		elseif toastType == "warning" then
+			return { bg = c.warning }
+		else
+			return { bg = c.info }
+		end
+	end)
+
+	-- Smooth spring animations
+	local opacity = spring(function()
+		return if isVisible() then 1 else 0
+	end, 0.25)
+
+	local slideX = spring(function()
+		return if isVisible() then 0 else 100
+	end, 0.3)
+
+	local scaleY = spring(function()
+		return if isVisible() then 1 else 0.8
+	end, 0.25)
+
+	-- Hover lift effect
+	local hoverLift = spring(function()
+		return if isHovered() then -2 else 0
+	end, 0.15)
+
+	local shadowTransparency = spring(function()
+		return if isHovered() then 0.7 else 0.9
+	end, 0.15)
+
+	return create "Frame" {
+		Size = UDim2.new(1, 0, 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		Position = function()
+			return UDim2.new(0, slideX(), 0, hoverLift())
+		end,
+
+		create "UIScale" {
+			Scale = function()
+				return scaleY()
+			end,
+		},
+
+		-- Shadow layer
+		create "Frame" {
+			Size = UDim2.new(1, 4, 1, 4),
+			Position = UDim2.fromOffset(-2, 2),
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			BackgroundTransparency = shadowTransparency,
+			ZIndex = 0,
+
+			create "UICorner" {
+				CornerRadius = UDim.new(0, theme.radius.md + 2),
+			},
+		},
+
+		-- Main toast body
+		create "Frame" {
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundColor3 = function()
+				return theme.colors().backgroundSecondary
+			end,
+			BackgroundTransparency = function()
+				return 1 - opacity()
+			end,
+			BorderSizePixel = 0,
+			ZIndex = 1,
+			ClipsDescendants = true,
+
+			MouseEnter = function()
+				hovered = true
+				isHovered(true)
+			end,
+
+			MouseLeave = function()
+				hovered = false
+				isHovered(false)
+			end,
+
+			create "UICorner" {
+				CornerRadius = UDim.new(0, theme.radius.md),
+			},
+
+			create "UIStroke" {
+				Color = function()
+					return theme.colors().border
+				end,
+				Thickness = 1,
+				Transparency = function()
+					return 1 - opacity()
+				end,
+			},
+
+			create "UIPadding" {
+				PaddingLeft = UDim.new(0, 16),
+				PaddingRight = UDim.new(0, 16),
+				PaddingTop = UDim.new(0, 12),
+				PaddingBottom = UDim.new(0, 12),
+			},
+
+			create "Frame" {
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				BackgroundTransparency = 1,
+
+				create "UIListLayout" {
+					FillDirection = Enum.FillDirection.Horizontal,
+					VerticalAlignment = Enum.VerticalAlignment.Top,
+					Padding = UDim.new(0, 12),
+				},
+
+				-- Color indicator
+				create "Frame" {
+					Size = UDim2.fromOffset(4, 20),
+					BackgroundColor3 = function()
+						return colors().bg
+					end,
+					BackgroundTransparency = function()
+						return 1 - opacity()
+					end,
+					BorderSizePixel = 0,
+
+					create "UICorner" {
+						CornerRadius = UDim.new(0, 2),
+					},
+				},
+
+				-- Message
+				create "TextLabel" {
+					Size = UDim2.new(1, -60, 0, 0),
+					AutomaticSize = Enum.AutomaticSize.Y,
+					BackgroundTransparency = 1,
+					Text = toast.message,
+					TextColor3 = function()
+						return theme.colors().foreground
+					end,
+					TextTransparency = function()
+						return 1 - opacity()
+					end,
+					TextSize = theme.fontSize.normal,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextWrapped = true,
+					FontFace = theme.font,
+				},
+
+				-- Close button
+				create "ImageButton" {
+					Size = UDim2.fromOffset(20, 20),
+					BackgroundTransparency = 1,
+					Image = theme.icons.close,
+					ImageColor3 = function()
+						local c = theme.colors()
+						if isHovered() then
+							return c.foreground
+						end
+						return c.foregroundMuted
+					end,
+					ImageTransparency = function()
+						return 1 - opacity()
+					end,
+
+					Activated = function()
+						isVisible(false)
+						task.delay(0.3, function()
+							onDismiss(toast.id)
+						end)
+					end,
+				},
+			},
+
+			-- Progress bar (for auto-dismiss)
+			if toast.duration and toast.duration > 0 then create "Frame" {
+				Name = "ProgressBar",
+				Size = function()
+					return UDim2.new(progress(), 0, 0, 3)
+				end,
+				Position = UDim2.new(0, 0, 1, 9),
+				BackgroundColor3 = function()
+					return colors().bg
+				end,
+				BackgroundTransparency = 0.5,
+				BorderSizePixel = 0,
+			} else nil,
+		},
+	}
+end
+
+local function ToastContainer(props: ToastContainerProps): Frame
+	return create "Frame" {
+		Name = "ToastContainer",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.new(1, -24, 1, -24),
+		Size = UDim2.fromOffset(360, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 1,
+		ZIndex = 2000,
+
+		create "UIListLayout" {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			VerticalAlignment = Enum.VerticalAlignment.Bottom,
+			Padding = UDim.new(0, 12),
+		},
+
+		indexes(props.toasts, function(toast, index)
+			local item = ToastItem(toast(), props.onDismiss, index)
+			item.LayoutOrder = index
+			return item
+		end),
+	}
+end
+
+return {
+	ToastContainer = ToastContainer,
+	ToastItem = ToastItem,
+}

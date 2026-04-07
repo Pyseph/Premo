@@ -1,0 +1,11 @@
+[package]
+name = "pyseph/premo"
+version = "0.1.0"
+registry = "https://github.com/UpliftGames/wally-index"
+realm = "shared"
+description = "A Vide-based UI component library for Roblox Studio plugins"
+license = "MIT"
+authors = ["Pyseph"]
+
+[dependencies]
+Vide = "centau/vide@0.4.0"
